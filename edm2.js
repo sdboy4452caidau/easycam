@@ -1,0 +1,74 @@
+// EasyCAM — Wire EDM extras: automatic start holes (with export to drilling), sharp-corner check (wire radius),
+// several parts on one plate, sinker EDM (die-sinking) calculator, technology table (CSV) and EDM cost per part.
+'use strict';
+const EDM2 = {
+  tx: (v, e) => (LANG === 'en' ? e : v),
+  gap() { const d = +EDM.s.d || .25; return .015 + .08 * d; },
+  // best point inside a polygon (pole of inaccessibility, coarse grid + refine)
+  pole(pts) {
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; pts.forEach(p => { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); });
+    const dist = (x, y) => { let m = 1e9; for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length], dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy || 1e-12, t = clamp(((x - a.x) * dx + (y - a.y) * dy) / l2, 0, 1); m = Math.min(m, Math.hypot(x - a.x - t * dx, y - a.y - t * dy)); } return m; };
+    let best = { x: (x0 + x1) / 2, y: (y0 + y1) / 2, d: -1 }, step = Math.max(x1 - x0, y1 - y0) / 24;
+    for (let it = 0; it < 4; it++) { const cx = best.d < 0 ? (x0 + x1) / 2 : best.x, cy = best.d < 0 ? (y0 + y1) / 2 : best.y, R = it ? step * 4 : Math.max(x1 - x0, y1 - y0) / 2 + step;
+      for (let x = cx - R; x <= cx + R; x += step) for (let y = cy - R; y <= cy + R; y += step) { if (!ptInPoly({ x, y }, pts)) continue; const d = dist(x, y); if (d > best.d) best = { x, y, d }; } step /= 4; }
+    return best;
+  },
+  holes() { const C = M3Y.withoutAux(() => EDM.contours()), D = +EDM.s.hole || 1.5; return C.filter(c => c.kind === 'die').map((c, k) => { const p = this.pole(c.pts); return { k: k + 1, x: p.x, y: p.y, room: p.d, ok: p.d > D / 2 + .3 }; }); },
+  holesToDrill() {
+    const T = this.tx, H = this.holes(), D = +EDM.s.hole || 1.5; if (!H.length) return toast(T('Không có biên cối (die) nào cần lỗ mồi', 'No die contour needs a start hole'), 'err');
+    let L = P.layers.find(l => /^(Lỗ mồi|Start holes)$/.test(l.name)); edit2D(T('Lỗ mồi EDM', 'EDM start holes'), () => { if (!L) { L = { id: uid('L'), name: T('Lỗ mồi', 'Start holes'), color: '#ff8a3d', lw: 1, lt: 'solid', vis: true, lock: false, aux: 'edmhole' }; P.layers.push(L); } P.ents = P.ents.filter(e => e.layer !== L.id); H.forEach(h => P.ents.push({ id: uid(), type: 'circle', layer: L.id, c: { x: +h.x.toFixed(3), y: +h.y.toFixed(3) }, r: D / 2 })); });
+    toast(T(`Đã vẽ ${H.length} lỗ mồi Ø${D} lên lớp “Lỗ mồi” — sang CAM: Khoan, chọn các lỗ này`, `${H.length} start holes drawn on layer “Start holes”`), 'ok', 5000);
+  },
+  // inside corners the wire cannot make sharp: die openings' convex corners, punch outlines' concave corners
+  corners() {
+    const C = M3Y.withoutAux(() => EDM.contours()), r = (+EDM.s.d || .25) / 2 + this.gap(), out = [];
+    C.forEach(c => { const p = c.pts, n = p.length, ccw = polyArea(p) > 0, tu = i => { const a = p[(i + n - 1) % n], b = p[i], d = p[(i + 1) % n], cr = (b.x - a.x) * (d.y - b.y) - (b.y - a.y) * (d.x - b.x); return { cr, t: Math.atan2(cr, (b.x - a.x) * (d.x - b.x) + (b.y - a.y) * (d.y - b.y)) / DEG }; };
+      for (let i = 0; i < n; i++) { const { cr, t } = tu(i); if (Math.abs(t) < 8) continue; const tp = tu((i + n - 1) % n).t, tn = tu((i + 1) % n).t;
+        if (Math.abs(t) < 46 && Math.sign(tp) === Math.sign(t) && Math.sign(tn) === Math.sign(t) && Math.abs(tp) > 1 && Math.abs(tn) > 1) continue; // part of an arc / circle
+        const convex = (cr > 0) === ccw; if ((c.kind === 'die' && convex) || (c.kind !== 'die' && !convex)) out.push({ x: p[i].x, y: p[i].y, ang: 180 - Math.abs(t), kind: c.kind }); } });
+    return { r, list: out };
+  },
+  markCorners() { const T = this.tx, K = this.corners(); if (!K.list.length) return toast(T('Không có góc nào bị bo do dây', 'No wire-rounded corners'), 'ok'); let L = P.layers.find(l => l.aux === 'edmmark');
+    edit2D(T('Đánh dấu góc EDM', 'Mark EDM corners'), () => { if (!L) { L = { id: uid('L'), name: T('EDM: góc bị bo', 'EDM: rounded corners'), color: '#ff5a5a', lw: 1, lt: 'solid', vis: true, lock: false, aux: 'edmmark' }; P.layers.push(L); } P.ents = P.ents.filter(e => e.layer !== L.id); K.list.forEach(c => P.ents.push({ id: uid(), type: 'circle', layer: L.id, c: { x: c.x, y: c.y }, r: Math.max(.5, K.r * 4) })); });
+    toast(T(`${K.list.length} góc sẽ có bán kính ≈ R${fmt(K.r, 3)} — đã khoanh đỏ trên bản vẽ`, `${K.list.length} corners get ≈ R${fmt(K.r, 3)}`), 'info', 5000); },
+  // several identical parts on one plate
+  array() {
+    const T = this.tx; UI.ask(T('Nhiều chi tiết trên một tấm', 'Several parts on one plate'), [{ k: 'nx', l: T('Số cột', 'Columns'), v: 2 }, { k: 'ny', l: T('Số hàng', 'Rows'), v: 2 }, { k: 'g', l: T('Khe hở giữa chi tiết (mm)', 'Gap between parts (mm)'), v: 6 }], v => {
+      const ents = P.ents.filter(e => !M3Y.isAux(e) && e.type !== 'dim' && Doc.layer(e.layer).vis && !/tâm|center|kích thước|dim|phụ/i.test(Doc.layer(e.layer).name)); if (!ents.length) return toast(T('Bản vẽ trống', 'Empty drawing'), 'err');
+      let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; ents.forEach(e => (e.pts || [e.p1, e.p2].filter(Boolean)).concat(e.c ? [{ x: e.c.x - e.r, y: e.c.y - e.r }, { x: e.c.x + e.r, y: e.c.y + e.r }] : []).forEach(p => { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); }));
+      const nx = clamp(Math.round(+v.nx || 1), 1, 20), ny = clamp(Math.round(+v.ny || 1), 1, 20), g = Math.max(0, +v.g || 0), dx = x1 - x0 + g, dy = y1 - y0 + g, sh = (p, ox, oy) => p && ({ x: +(p.x + ox).toFixed(4), y: +(p.y + oy).toFixed(4) });
+      edit2D(T('Nhân bản EDM', 'EDM array'), () => { for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) { if (!i && !j) continue; ents.forEach(e => { const c = clone(e); c.id = uid(); const ox = i * dx, oy = j * dy; if (c.pts) c.pts = c.pts.map(p => sh(p, ox, oy)); if (c.p1) c.p1 = sh(c.p1, ox, oy); if (c.p2) c.p2 = sh(c.p2, ox, oy); if (c.c) c.c = sh(c.c, ox, oy); P.ents.push(c); }); } });
+      EDM.s.kind = {}; EDM.save?.(); toast(T(`${nx * ny} chi tiết · tấm cần ≥ ${fmt(nx * dx - g + 20, 1)} × ${fmt(ny * dy - g + 20, 1)} mm (chừa 10 mm mép)`, `${nx * ny} parts · plate ≥ ${fmt(nx * dx - g + 20, 1)} × ${fmt(ny * dy - g + 20, 1)} mm`), 'ok', 6000); EDM.render($('#page'));
+    });
+  },
+  // sinker EDM calculator
+  sink: { mat: 'steel', el: 'cu', A: 400, depth: 10, ra: 1.6, ae: 4 },
+  sinkCalc() {
+    const s = this.sink, A = Math.max(1, +s.A), H = Math.max(.1, +s.depth), RA = [[12.5, 1], [6.3, .55], [3.2, .3], [1.6, .16], [.8, .08], [.4, .04]], k = RA.findIndex(r => r[0] <= +s.ra + 1e-9), stages = RA.slice(0, (k < 0 ? 5 : k) + 1);
+    const iMax = clamp(A * .1, 3, 80), mrr = iMax * (s.el === 'gr' ? 11 : 8) * (s.mat === 'carbide' ? .35 : s.mat === 'cu' ? .6 : 1), gapR = .25 + iMax * .006, wear = s.el === 'gr' ? .3 : s.el === 'cuw' ? .2 : 1.2;
+    const vol = A * H, tRough = vol / mrr, tFin = stages.slice(1).reduce((a, st, i) => a + A * st[1] * 2 / Math.max(.5, mrr * Math.pow(.35, i + 1)), 0), nEl = stages.length > 3 ? 3 : stages.length > 1 ? 2 : 1;
+    return { iMax, mrr, gapR, gapF: stages[stages.length - 1][1] / 4 + .01, under: [gapR, ...(nEl > 2 ? [gapR / 2.5] : []), stages[stages.length - 1][1] / 4 + .01].slice(0, nEl).map(x => +(x).toFixed(3)), stages, t: tRough + tFin, wear, nEl, orbit: +(gapR - (stages[stages.length - 1][1] / 4 + .01)).toFixed(3) };
+  },
+  html() {
+    const T = this.tx, H = this.holes(), K = this.corners(), S = this.sink, R = this.sinkCalc(), Tc = EDM.R?.tech || EDM.tech(), C = { rate: 25, qty: 10, setup: 30, ...(EDM.s.cost2 || {}) }, R0 = EDM.R;
+    const tMin = R0?.T || 0, perPart = (tMin / 60) * C.rate + (R0?.cost || 0) + (C.setup / 60 * C.rate) / Math.max(1, C.qty);
+    const sel = (k, o, v) => `<select data-sk="${k}">${Object.entries(o).map(([a, b]) => `<option value="${a}" ${String(v) === a ? 'selected' : ''}>${b}</option>`).join('')}</select>`;
+    return `<section class="pcard"><h3>${icon('holes')}${T('Lỗ mồi tự động', 'Automatic start holes')} · ${H.length}</h3>${H.length ? `<table class="tbl"><tr><th>#</th><th>X</th><th>Y</th><th>${T('Chỗ trống', 'Room')}</th></tr>${H.map(h => `<tr><td>${h.k}</td><td>${fmt(h.x, 3)}</td><td>${fmt(h.y, 3)}</td><td>${h.ok ? '✓' : '⚠'} R${fmt(h.room, 2)}</td></tr>`).join('')}</table><p class="hint">${T('Lỗ đặt ở chỗ rộng nhất bên trong mỗi lỗ cối. ⚠ = lòng cối quá hẹp cho lỗ Ø', 'Placed at the roomiest point of each die opening. ⚠ = too narrow for Ø')}${EDM.s.hole}.</p><button class="btn ghost sm" data-e2="holes">${icon('op_drill')}${T('Vẽ lỗ mồi để khoan (CAM)', 'Draw start holes for drilling')}</button>` : `<p class="empty">${T('Không có lỗ cối (die)', 'No die openings')}</p>`}</section>
+      <section class="pcard"><h3>${icon('warn')}${T('Góc sắc', 'Sharp corners')}</h3><p style="margin:0">${K.list.length ? T(`<b>${K.list.length}</b> góc trong sẽ bị bo theo dây: R ≈ <b>${fmt(K.r, 3)}</b> mm (bán kính dây + khe phóng điện).`, `<b>${K.list.length}</b> inside corners will be rounded to R ≈ <b>${fmt(K.r, 3)}</b> mm.`) : T('Không có góc trong nào bị bo — biên dạng cắt được sắc.', 'No inside corner gets rounded.')}</p><p class="hint">${T('Cần góc sắc hơn: dây nhỏ hơn (0.1–0.15), hoặc vẽ thêm rãnh thoát góc (relief) trên chi tiết lắp ghép.', 'For sharper corners use a thinner wire or add corner reliefs.')}</p>${K.list.length ? `<button class="btn ghost sm" data-e2="corners">${icon('warn')}${T('Khoanh đỏ trên bản vẽ', 'Mark on drawing')}</button>` : ''}</section>
+      <section class="pcard"><h3>${icon('nest')}${T('Nhiều chi tiết trên một tấm', 'Several parts per plate')}</h3><p class="hint" style="margin-top:0">${T('Nhân bản bản vẽ theo hàng × cột với khe hở, rồi cắt một lần (thứ tự: cối trước, chày sau).', 'Copy the drawing in rows × columns, then cut in one run.')}</p><button class="btn ghost sm" data-e2="array">${icon('copyobj')}${T('Nhân bản trên tấm', 'Make array')}</button></section>
+      <section class="pcard"><h3>${icon('list')}${T('Bảng công nghệ', 'Technology table')} · ${esc(EDM.M().n)}</h3><table class="tbl"><tr><th>${T('Lượt', 'Pass')}</th><th>C</th><th>H (${T('bù', 'offset')})</th><th>F mm/ph</th><th>Ra</th></tr>${(Tc.passes || []).map(p => `<tr><td>${LANG === 'en' ? p.en : p.n}</td><td>C${String(p.C).padStart(3, '0')}</td><td>${fmt(p.off, 4)}</td><td>${fmt(p.F, 2)}</td><td>${p.ra}</td></tr>`).join('')}</table><p class="hint">${T('Giá trị tham khảo theo dây, vật liệu, chiều dày — so lại với bảng của máy trước khi cắt thật.', 'Reference values — check against the machine’s own tables.')}</p><button class="btn ghost sm" data-e2="csv">${icon('download')}CSV</button></section>
+      <section class="pcard"><h3>${icon('cost')}${T('Giá cắt dây / chi tiết', 'Wire EDM cost per part')}</h3><div class="form2"><label>${T('Đơn giá máy USD/giờ', 'Machine USD/h')}<input type="number" step="any" data-ec="rate" value="${C.rate}"></label><label>${T('Số lượng', 'Quantity')}<input type="number" data-ec="qty" value="${C.qty}"></label><label>${T('Gá + rà (phút)', 'Setup (min)')}<input type="number" data-ec="setup" value="${C.setup}"></label></div><dl class="kv"><dt>${T('Thời gian cắt', 'Cut time')}</dt><dd>${fmt(tMin, 1)} ${T('phút', 'min')}</dd><dt>${T('Dây', 'Wire')}</dt><dd>$${fmt(R0?.cost || 0, 2)}</dd><dt><b>${T('Giá 1 chi tiết', 'Per part')}</b></dt><dd><b>$${fmt(perPart, 2)}</b></dd><dt>${T('Tổng', 'Total')} ×${C.qty}</dt><dd>$${fmt(perPart * C.qty, 2)}</dd></dl></section>
+      <section class="pcard"><h3>${icon('edm')}${T('Xung định hình (EDM sinker)', 'Sinker EDM')}</h3><div class="form2"><label>${T('Vật liệu phôi', 'Workpiece')}${sel('mat', { steel: T('Thép', 'Steel'), carbide: T('Hợp kim cứng', 'Carbide'), cu: T('Đồng', 'Copper') }, S.mat)}</label><label>${T('Điện cực', 'Electrode')}${sel('el', { cu: T('Đồng đỏ', 'Copper'), gr: 'Graphite', cuw: T('Đồng-vonfram', 'Cu-W') }, S.el)}</label><label>${T('Diện tích đáy điện cực (mm²)', 'Electrode area (mm²)')}<input type="number" step="any" data-sk="A" value="${S.A}"></label><label>${T('Chiều sâu xung (mm)', 'Depth (mm)')}<input type="number" step="any" data-sk="depth" value="${S.depth}"></label><label>Ra ${T('yêu cầu', 'target')} (µm)${sel('ra', { 12.5: '12.5', 6.3: '6.3', 3.2: '3.2', 1.6: '1.6', 0.8: '0.8', 0.4: '0.4' }, String(S.ra))}</label></div>
+        <dl class="kv"><dt>${T('Dòng thô tối đa', 'Max rough current')}</dt><dd>${fmt(R.iMax, 0)} A</dd><dt>${T('Số điện cực', 'Electrodes')}</dt><dd>${R.nEl} (${T('thô', 'rough')}${R.nEl > 2 ? ' / ' + T('bán tinh', 'semi') : ''}${R.nEl > 1 ? ' / ' + T('tinh', 'finish') : ''})</dd><dt>${T('Làm nhỏ điện cực mỗi phía', 'Undersize per side')}</dt><dd>${R.under.map(x => fmt(x, 3)).join(' / ')} mm</dd><dt>${T('Lắc (orbit) khi tinh', 'Finish orbit')}</dt><dd>${fmt(R.orbit, 3)} mm</dd><dt>${T('Số bước điện', 'Stages')}</dt><dd>${R.stages.map(s => 'Ra' + s[0]).join(' → ')}</dd><dt>${T('Thời gian ước tính', 'Estimated time')}</dt><dd>${R.t >= 60 ? Math.floor(R.t / 60) + ' h ' + Math.round(R.t % 60) + '′' : fmt(R.t, 0) + '′'}</dd><dt>${T('Mòn điện cực', 'Electrode wear')}</dt><dd>≈ ${fmt(R.wear, 1)}% ${T('thể tích', 'volumetric')}</dd></dl><p class="hint">${T('Ước tính nhanh cho báo giá/chuẩn bị điện cực — thông số phóng điện thật lấy theo bảng của máy xung.', 'Quick estimate for quoting and electrode prep — use the machine’s tables for real settings.')}</p></section>`;
+  },
+  bind(el) {
+    el.querySelectorAll('[data-e2]').forEach(b => b.onclick = () => ({ holes: () => this.holesToDrill(), corners: () => this.markCorners(), array: () => this.array(), csv: () => { const Tc = EDM.R?.tech || EDM.tech(); saveFile('edm-tech.csv', 'pass,C,offset_mm,F_mm_min,Ra\n' + Tc.passes.map(p => [p.en, p.C, fmt(p.off, 4), fmt(p.F, 2), p.ra].join(',')).join('\n'), 'text/csv'); } })[b.dataset.e2]());
+    el.querySelectorAll('[data-sk]').forEach(i => i.onchange = () => { this.sink[i.dataset.sk] = i.tagName === 'SELECT' && isNaN(+i.value) ? i.value : +i.value; EDM.render($('#page')); });
+    el.querySelectorAll('[data-ec]').forEach(i => i.onchange = () => { EDM.s.cost2 = { ...(EDM.s.cost2 || {}), [i.dataset.ec]: +i.value }; EDM.save?.(); EDM.render($('#page')); });
+  }
+};
+{
+  const r0 = EDM.render.bind(EDM); EDM.render = function (el) { r0(el); try { const host = el.querySelector('.pg') || el, w = document.createElement('div'); w.className = 'edm2'; w.innerHTML = EDM2.html(); host.appendChild(w); EDM2.bind(w); } catch (e) { console.warn(e); } };
+  const c0 = EDM.contours.bind(EDM); EDM.contours = function (...a) { return M3Y.withoutAux(() => c0(...a)); };
+  const st = document.createElement('style'); st.textContent = '.edm2 .tbl{width:100%;border-collapse:collapse;font-size:12.5px;margin:4px 0}.edm2 .tbl td,.edm2 .tbl th{border-bottom:1px solid var(--line);padding:5px 4px;text-align:left}.edm2 .tbl th{color:var(--mut);font-weight:600}'; document.head.appendChild(st);
+}
