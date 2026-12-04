@@ -259,7 +259,7 @@ function sampleProject() {
     turnProfile: [{ z: 0, r: 0 }, { z: 0, r: 9 }, { z: -2, r: 11 }, { z: -18, r: 11 }, { z: -18, r: 14 }, { z: -30, r: 14 }, { z: -34, r: 18 }, { z: -48, r: 18 }]
   };
 }
-function emptyProject() { const p = sampleProject(); p.name = 'Dự án mới'; p.ents = []; p.feats = []; p.cons = []; p.setups.forEach(s => s.ops = []); return p; }
+function emptyProject() { const p = sampleProject(); p.name = 'Dự án mới'; p.ents = []; p.feats = []; p.cons = []; p.setups.forEach(s => s.ops = []); delete p.turnProfile; return p; }
 
 let P = null;
 const Doc = {

@@ -584,7 +584,7 @@ PAGES.nc = { hint: 'Chương trình NC đã kiểm tra trước khi post', rende
 (function boot() {
   Theme.load();
   let p = null; try { p = JSON.parse(localStorage.getItem('easycam.project') || 'null'); } catch (e) { }
-  P = p && p.ents && p.setups && p.tools ? p : sampleProject();
+  P = p && p.ents && p.setups && p.tools ? p : emptyProject(); // first open: blank drawing (sample stays in Tệp › Mở dự án mẫu)
   P.cs ||= P.setups[0].id;
   P.setups.forEach(s => { if (!MACHINES[s.machine]) { s.machine = MDEF[s.kind === 'turn' ? 'turn' : 'mill']; s.post = MACHINES[s.machine].post; } });
   try { P.units = localStorage.getItem('easycam.units') || 'in'; } catch (e) { P.units = 'in'; }
