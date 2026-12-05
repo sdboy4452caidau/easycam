@@ -9,14 +9,15 @@ Object.assign(ECX, {
     try { const f = new File([txt], fn, { type: 'application/json' }); if (navigator.canShare?.({ files: [f] })) { await navigator.share({ files: [f], title: 'EasyCAM backup' }); return; } } catch (e) { }
     saveFile(fn, txt, 'application/json'); toast(T(`Đã sao lưu ${L.length} dự án + cài đặt (${fmt(txt.length / 1e6, 2)} MB)`, `Backed up ${L.length} projects + settings`), 'ok', 4000);
   },
-  restore() {
-    const T = this.tx; pickFile('.easycam-backup,.json', async t => {
+  restore() { pickFile('.easycam-backup,.json', t => this.restoreText(t)); },
+  async restoreText(t) {
+    const T = this.tx; {
       let pk; try { pk = JSON.parse(t); } catch (e) { return toast(T('File sao lưu hỏng', 'Corrupt backup'), 'err'); } if (!pk?.easycamBackup || !Array.isArray(pk.projects)) return toast(T('Không phải file sao lưu EasyCAM', 'Not an EasyCAM backup'), 'err');
       const have = new Map((await this.all().catch(() => [])).map(p => [p.id, p])); let add = 0, upd = 0;
       for (const p of pk.projects) { const h = have.get(p.id); if (h && h.t >= p.t) continue; await this.put({ ...p, size: (p.data || '').length }); h ? upd++ : add++; }
       if (pk.cfg && confirm(T('Khôi phục cả cài đặt (giao diện, EDM, bài học xưởng)?', 'Also restore settings?'))) { try { Object.entries({ cfg: 'easycam.cfg', edm: 'easycam.edm', learn: 'easycam.learn', theme: 'easycam.theme' }).forEach(([k, key]) => { if (pk.cfg[k]) localStorage.setItem(key, pk.cfg[k]); }); toast(T('Cài đặt sẽ áp dụng khi mở lại app', 'Settings apply after restart'), 'info'); } catch (e) { } }
       toast(T(`Khôi phục: thêm ${add}, cập nhật ${upd} dự án (bản mới hơn được giữ)`, `Restored: ${add} added, ${upd} updated`), 'ok', 4500); if ($('#modal').classList.contains('on')) { UI.closeModal(); this.open(); }
-    });
+    }
   }
 });
 {

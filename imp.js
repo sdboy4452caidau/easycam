@@ -195,6 +195,7 @@ const IMP = {
         else if (ext === 'pdf') await this.pdf(await f.arrayBuffer(), f.name);
         else if (ext === 'step' || ext === 'stp') { const n0 = P.feats.length; STEP.import(await f.text(), f.name); const m = P.feats[P.feats.length - 1]; if (P.feats.length > n0 && m?.pos) this.mesh2D(m.pos, f.name); }
         else if (ext === 'stl' || ext === 'obj') { const n0 = P.feats.length; M3.importMesh(await f.arrayBuffer(), f.name); const m = P.feats[P.feats.length - 1]; if (P.feats.length > n0 && m?.pos) this.mesh2D(m.pos, f.name); }
+        else if (ext === 'zip') await ZIPX.open(await f.arrayBuffer(), f.name);
         else toast('Định dạng chưa hỗ trợ: ' + ext, 'err');
       } catch (e) { console.error(e); toast('Lỗi đọc ' + f.name + ': ' + e.message, 'err', 5000); }
     };

@@ -517,7 +517,7 @@ const UI = {
   fileMenu() {
     const d = this.modal(`<h3>Tệp</h3><p class="mut" style="margin:0 0 10px;font-size:13px">Dự án: <b>${esc(P.name)}</b> · tự lưu trong trình duyệt này</p><div class="menu">
       <button data-f="rename">${icon('edit')}Đổi tên dự án</button><button data-f="save">${icon('save')}Lưu dự án (.easycam)</button><button data-f="open">${icon('open')}Mở dự án</button><hr>
-      <button data-f="iany" style="grid-column:1/-1;font-weight:700">${icon('import')}Nhập bản vẽ: PDF · DXF · STL · STEP</button><button data-f="istep">${icon('import')}Nhập STEP</button><button data-f="estep">${icon('export')}Xuất STEP</button><button data-f="idxf">${icon('import')}Nhập DXF</button><button data-f="edxf">${icon('export')}Xuất DXF</button><button data-f="imesh">${icon('stl')}Nhập STL / OBJ</button><button data-f="estl">${icon('stl')}Xuất STL</button><hr>
+      <button data-f="iany" style="grid-column:1/-1;font-weight:700">${icon('import')}Nhập bản vẽ: PDF · DXF · STL · STEP · ZIP</button><button data-f="istep">${icon('import')}Nhập STEP</button><button data-f="estep">${icon('export')}Xuất STEP</button><button data-f="idxf">${icon('import')}Nhập DXF</button><button data-f="edxf">${icon('export')}Xuất DXF</button><button data-f="imesh">${icon('stl')}Nhập STL / OBJ</button><button data-f="estl">${icon('stl')}Xuất STL</button><hr>
       <button data-f="sample">${icon('cube')}Mở dự án mẫu</button><button data-f="new">${icon('file')}Dự án trống</button></div>`);
     d.onclick = e => { const b = e.target.closest('[data-f]'); if (!b) return; this.closeModal(); ({
       rename: () => this.ask('Đổi tên dự án', [{ k: 'n', l: 'Tên', v: P.name }], v => { P.name = v.n || P.name; changed(); }),
