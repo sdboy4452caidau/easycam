@@ -2,7 +2,14 @@
 'use strict';
 const ZIPX = {
   tx: (v, e) => (LANG === 'en' ? e : v),
-  KIND: { dxf: 'dxf', pdf: 'pdf', step: 'step', stp: 'step', stl: 'mesh', obj: 'mesh', easycam: 'proj', json: 'proj', 'easycam-backup': 'backup' },
+  KIND: { png: 'img', jpg: 'img', jpeg: 'img', jpe: 'img', jfif: 'img', webp: 'img', bmp: 'img', gif: 'img', heic: 'img', heif: 'img', avif: 'img', tif: 'img', tiff: 'img', dxf: 'dxf', pdf: 'pdf', step: 'step', stp: 'step', stl: 'mesh', obj: 'mesh', easycam: 'proj', json: 'proj', 'easycam-backup': 'backup' },
+  IMG: ['png', 'jpg', 'jpeg', 'jpe', 'jfif', 'webp', 'bmp', 'gif', 'heic', 'heif', 'avif', 'tif', 'tiff'],
+  // picture of a drawing (photo, scan, screenshot) → the image-to-drawing tracer
+  async image(blob, name) {
+    const T = this.tx, url = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(r.error); r.readAsDataURL(blob); });
+    try { await IMG2DXF.load(url); } catch (e) { const x = this.ext(name); return toast(/hei[cf]|tiff?/.test(x) ? T(`Trình duyệt này không đọc được ảnh .${x} — chụp màn hình ảnh đó hoặc lưu sang JPG/PNG rồi nhập lại`, `This browser can't read .${x} — save it as JPG/PNG`) : T('Không đọc được ảnh ', 'Could not read image ') + name, 'err', 6000); }
+    UI.setWs('cad'); IMG2DXF.dlg(url, name);
+  },
   ext(n) { const m = /\.(easycam-backup|[a-z0-9]+)$/i.exec(n); return m ? m[1].toLowerCase() : ''; },
   async inflate(u8) {
     if (typeof DecompressionStream === 'undefined') throw new Error(this.tx('Trình duyệt quá cũ để giải nén .zip — cập nhật trình duyệt', 'Browser too old to unzip — please update it'));
@@ -31,16 +38,17 @@ const ZIPX = {
     else if (k === 'mesh') { UI.setWs('m3d'); M3.importMesh(ab(), f.base); }
     else if (k === 'proj') { const p = JSON.parse(txt()); if (p.easycamBackup) return ECX.restoreText(txt()); if (!p.ents || !p.setups) throw new Error(T('File dự án không hợp lệ', 'Invalid project file')); UI.load(p); toast(T('Đã mở ', 'Opened ') + (p.name || f.base), 'ok'); }
     else if (k === 'backup') await ECX.restoreText(txt());
+    else if (k === 'img') { const x = this.ext(f.base); await this.image(new Blob([d], { type: 'image/' + (x === 'jpg' || x === 'jpe' || x === 'jfif' ? 'jpeg' : x === 'tif' ? 'tiff' : x) }), f.base); }
   },
   async open(buf, name) {
     const T = this.tx; let L; try { L = this.list(buf); } catch (e) { return toast(e.message, 'err', 5000); }
     const ok = L.filter(f => this.KIND[this.ext(f.base)]), skip = L.length - ok.length;
-    if (!ok.length) return toast(T(`Trong ${name} không có file EasyCAM đọc được (DXF, PDF, STEP, STL, OBJ, .easycam)`, `No readable files in ${name}`), 'err', 5000);
+    if (!ok.length) return toast(T(`Trong ${name} không có file EasyCAM đọc được (DXF, PDF, ảnh, STEP, STL, OBJ, .easycam)`, `No readable files in ${name}`), 'err', 5000);
     const run = async f => { try { await this.openEntry(f); } catch (e) { console.error(e); toast(T('Lỗi đọc ', 'Error reading ') + f.base + ': ' + e.message, 'err', 5000); } };
     if (ok.length === 1) return run(ok[0]);
     const kb = n => n > 1e6 ? fmt(n / 1e6, 1) + ' MB' : fmt(Math.max(1, n / 1e3), 0) + ' KB', projs = ok.filter(f => this.KIND[this.ext(f.base)] === 'proj');
     const d = UI.modal(`<div class="row" style="justify-content:space-between;align-items:center"><h3 style="margin:0">${icon('open')}${esc(name)}</h3><button class="ib" data-z="x">${icon('close')}</button></div><p class="hint">${T(`${ok.length} file mở được`, `${ok.length} openable files`)}${skip ? T(` · bỏ qua ${skip} file khác`, ` · ${skip} other files skipped`) : ''}. ${T('Chạm để mở.', 'Tap to open.')}</p>
-      <div class="list" style="max-height:55vh;overflow:auto">${ok.map((f, i) => `<button class="li" data-zi="${i}" style="width:100%;text-align:left">${icon({ dxf: 'cad', pdf: 'file', step: 'cube', mesh: 'stl', proj: 'open', backup: 'save' }[this.KIND[this.ext(f.base)]])}<span class="nm">${esc(f.base)}<small>${esc(f.name.includes('/') ? f.name.slice(0, f.name.lastIndexOf('/')) + ' · ' : '')}${kb(f.size)}</small></span></button>`).join('')}</div>
+      <div class="list" style="max-height:55vh;overflow:auto">${ok.map((f, i) => `<button class="li" data-zi="${i}" style="width:100%;text-align:left">${icon({ img: 'image', dxf: 'cad', pdf: 'file', step: 'cube', mesh: 'stl', proj: 'open', backup: 'save' }[this.KIND[this.ext(f.base)]])}<span class="nm">${esc(f.base)}<small>${esc(f.name.includes('/') ? f.name.slice(0, f.name.lastIndexOf('/')) + ' · ' : '')}${kb(f.size)}</small></span></button>`).join('')}</div>
       ${projs.length > 1 ? `<div class="acts"><button class="btn ghost" data-z="all">${icon('save')}${T(`Đưa ${projs.length} dự án vào Dự án của tôi`, `Add ${projs.length} projects to My projects`)}</button></div>` : ''}`);
     d.onclick = async e => { const b = e.target.closest('button'); if (!b) return;
       if (b.dataset.z === 'x') return UI.closeModal();
@@ -50,5 +58,7 @@ const ZIPX = {
 };
 {
   // File menu: open a .zip directly; project "Open" also accepts .zip
-  const fm0 = UI.fileMenu.bind(UI); UI.fileMenu = function (...a) { const r = fm0(...a); const m = document.querySelector('#modal .menu'); if (m && !m.querySelector('[data-zipm]')) { const b = document.createElement('button'); b.dataset.zipm = '1'; b.innerHTML = `${icon('open')}${ZIPX.tx('Mở file .zip', 'Open .zip')}`; b.onclick = e => { e.stopPropagation(); UI.closeModal(); pickFile('.zip,application/zip', (d, n) => ZIPX.open(d, n), true); }; m.querySelector('[data-f="open"]')?.after(b); } return r; };
+  const fm0 = UI.fileMenu.bind(UI); UI.fileMenu = function (...a) { const r = fm0(...a); const m = document.querySelector('#modal .menu'); if (m && !m.querySelector('[data-zipm]')) { const b = document.createElement('button'); b.dataset.zipm = '1'; b.innerHTML = `${icon('open')}${ZIPX.tx('Mở file .zip', 'Open .zip')}`; b.onclick = e => { e.stopPropagation(); UI.closeModal(); pickFile('.zip,application/zip', (d, n) => ZIPX.open(d, n), true); }; m.querySelector('[data-f="open"]')?.after(b); const im = document.createElement('button'); im.dataset.zipm = '2'; im.innerHTML = `${icon('image')}${ZIPX.tx('Nhập ảnh → bản vẽ (PNG, JPG…)', 'Image → drawing (PNG, JPG…)')}`; im.onclick = e => { e.stopPropagation(); UI.closeModal(); const inp = $('#fileIn'); inp.accept = 'image/*,.heic,.heif,.tif,.tiff'; inp.value = ''; inp.onchange = () => { const f = inp.files[0]; if (f) ZIPX.image(f, f.name); }; inp.click(); }; m.querySelector('[data-f="idxf"]')?.before(im); } return r; };
 }
+ICONS.image ||= '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.6"/><path d="M21 16l-5-5-8 8"/>';
+{ const mount = () => { const sv = document.querySelector('body > div > svg'); if (sv && !document.getElementById('i-image')) sv.insertAdjacentHTML('beforeend', `<symbol id="i-image" viewBox="0 0 24 24">${ICONS.image}</symbol>`); }; mount(); addEventListener('DOMContentLoaded', mount); addEventListener('load', mount); }

@@ -1,4 +1,4 @@
-# EasyCAM — by Đức Nguyễn — v3.15.2 (2026-12-05)
+# EasyCAM — by Đức Nguyễn — v3.15.3 (2026-12-06)
 
 CAD 2D · 3D · CAM · Mài · Xếp tấm · Tính toán · NC — chạy trong trình duyệt (điện thoại, máy tính bảng, máy tính).
 
