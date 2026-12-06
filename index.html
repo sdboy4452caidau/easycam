@@ -473,8 +473,8 @@ body[data-page="1"] #hud,body[data-page="1"] #vtools{display:none}
 <input type="file" id="fileIn" hidden>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
-<script src="app.core.min.js"></script>
-<script>window.LAZY={done:false,p:null,load(){return this.p||(this.p=new Promise(ok=>{const s=document.createElement('script');s.src='app.lazy.min.js';s.onload=()=>{this.done=true;ok(true)};s.onerror=()=>ok(false);document.head.appendChild(s)}))}};addEventListener('load',()=>setTimeout(()=>LAZY.load(),350));</script>
+<script src="app.core.min.js?v=3.16.0"></script>
+<script>window.LAZY={done:false,p:null,load(){return this.p||(this.p=new Promise(ok=>{const s=document.createElement('script');s.src='app.lazy.min.js?v=3.16.0';s.onload=()=>{this.done=true;ok(true)};s.onerror=()=>ok(false);document.head.appendChild(s)}))}};addEventListener('load',()=>setTimeout(()=>LAZY.load(),350));</script>
 <script>try{if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol)&&window.isSecureContext)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));}catch(e){}</script>
 </body>
 </html>

@@ -25,7 +25,10 @@ head = src[:src.index('<script src="icons.js">')]
 tail = src[src.index('<script src="appx.js"></script>') + len('<script src="appx.js"></script>'):]
 loader = '''<script src="app.core.min.js"></script>
 <script>window.LAZY={done:false,p:null,load(){return this.p||(this.p=new Promise(ok=>{const s=document.createElement('script');s.src='app.lazy.min.js';s.onload=()=>{this.done=true;ok(true)};s.onerror=()=>ok(false);document.head.appendChild(s)}))}};addEventListener('load',()=>setTimeout(()=>LAZY.load(),350));</script>'''
+ver0 = re.search(r"version: '([\d.]+)'", open('appx.js').read()).group(1); build0 = re.search(r"build: '([\d.]+)'", open('appx.js').read()).group(1)
+loader = loader.replace('app.core.min.js"', 'app.core.min.js?v=' + ver0 + '"').replace("s.src='app.lazy.min.js'", "s.src='app.lazy.min.js?v=" + ver0 + "'")
 open('index.html', 'w').write(head + loader + tail)
+open('version.json', 'w').write(__import__('json').dumps({'version': ver0, 'build': build0}))
 sw = open('sw.js').read(); assets = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './app.core.min.js', './app.lazy.min.js']
 ver = re.search(r"version: '([\d.]+)'", open('appx.js').read()).group(1)
 sw = re.sub(r"const ASSETS = \[.*?\];", "const ASSETS = " + __import__('json').dumps(assets) + ";", sw, flags=re.S); sw = re.sub(r"easycam-v[\d.]+", "easycam-v" + ver, sw); open('sw.js', 'w').write(sw)
